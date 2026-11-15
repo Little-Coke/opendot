@@ -92,7 +92,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               />
             </label>
             <button
-              className="w-full rounded-xl bg-accent py-3 text-white disabled:opacity-50"
+              className="w-full rounded-xl bg-accent py-3 text-on-accent disabled:opacity-50"
               disabled={busy}
             >
               {busy ? "正在登录…" : "进入 OpenDot"}

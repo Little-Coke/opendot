@@ -246,8 +246,7 @@ export function WorkBoard() {
           return (
             <button
               key={item.id}
-              className={`whitespace-nowrap rounded-full px-3 py-1.5 ${selected ? "bg-accent" : "border border-line bg-panel"}`}
-              style={{ color: selected ? "#fff" : "var(--muted)" }}
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 ${selected ? "bg-accent text-on-accent" : "border border-line bg-panel text-muted"}`}
               type="button"
               role="tab"
               aria-selected={selected}

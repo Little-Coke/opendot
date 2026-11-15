@@ -1,5 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
+import { appearanceBootScript, appearanceTokens } from "@/lib/appearance";
+import { readDocumentAppearance } from "@/lib/preferences";
 import "./globals.css";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "OpenDot",
@@ -10,15 +15,29 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#efeff2",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: appearanceTokens.light.bg },
+    { media: "(prefers-color-scheme: dark)", color: appearanceTokens.dark.bg },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  await connection();
+  const look = readDocumentAppearance();
   return (
-    <html lang="zh-CN">
+    <html
+      lang="zh-CN"
+      data-theme={look.theme}
+      data-palette={look.palette}
+      data-font={look.font}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: appearanceBootScript() }} />
+      </head>
       <body>{children}</body>
     </html>
   );

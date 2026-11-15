@@ -85,7 +85,7 @@ export function DotDetail({ id }: { id: string }) {
             {payload.tabs.map((item) => (
               <button
                 key={item.id}
-                className={`shrink-0 rounded-full px-3 py-1 ${item.id === current.id ? "bg-accent text-white" : "border border-line bg-panel text-muted"}`}
+                className={`shrink-0 rounded-full px-3 py-1 ${item.id === current.id ? "bg-accent text-on-accent" : "border border-line bg-panel text-muted"}`}
                 type="button"
                 role="tab"
                 aria-selected={item.id === current.id}

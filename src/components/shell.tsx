@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   BriefcaseBusiness,
@@ -15,6 +15,9 @@ import {
   Settings2,
   UsersRound,
 } from "lucide-react";
+import { loadPreferences, subscribePreferences } from "@/lib/preference-client";
+import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preference-profile";
+import { readCachedPreferences } from "@/lib/appearance";
 import { MOBILE_NAV, SIDE_LINKS, isActive } from "@/lib/nav";
 
 const icons = {
@@ -29,6 +32,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState("");
+  const [profile, setProfile] = useState<Preferences>(DEFAULT_PREFERENCES);
+  useEffect(() => {
+    const cached = readCachedPreferences();
+    if (cached) setProfile(cached);
+    return subscribePreferences(setProfile);
+  }, []);
+  useEffect(() => {
+    void loadPreferences();
+  }, []);
   const showXiaodian = !query.trim() || "小点".includes(query.trim());
   return (
     <div className="app-shell">
@@ -119,11 +131,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Link
             href="/settings"
             className="profile-link"
-            aria-label="个人空间设置"
+            aria-label={`个人空间设置，${profile.displayName}`}
           >
-            <span className="profile-avatar">我</span>
+            <span className="profile-avatar" aria-hidden="true">
+              {profile.avatar}
+            </span>
             <span className="sidebar-label">
-              <strong>个人空间</strong>
+              <strong>{profile.displayName}</strong>
               <small>自托管 OpenDot</small>
             </span>
             <ChevronRight className="sidebar-label" size={16} />
