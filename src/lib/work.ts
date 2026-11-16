@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { ChatError } from "./chat-store";
+import { buildInbox, type InboxSnapshot } from "./inbox";
 import {
   EVIDENCE_LIMIT,
   GOAL_LIMIT,
@@ -10,6 +11,7 @@ import {
   RUN_LIMIT_MAX,
   RUN_LIMIT_MIN,
   STEP_LIMIT,
+  type AttentionKind,
   type EvidenceKind,
   type WorkDetail,
   type WorkEvidence,
@@ -21,12 +23,14 @@ import {
   isRunStatus,
   isWorkId,
   isWorkStatus,
+  matchesWorkFilter,
   parseWorkAction,
   parseWorkInput,
 } from "./work-profile";
 
 const goalColumns = `id, goal, criteria, workspace, next_step AS nextStep,
   max_runs AS maxRuns, status, requires_device AS requiresDevice,
+  attention, attention_note AS attentionNote,
   created_at AS createdAt, updated_at AS updatedAt,
   (SELECT COUNT(*) FROM runs WHERE runs.goal_id = goals.id) AS runsUsed,
   (
@@ -50,6 +54,8 @@ type GoalRow = {
   maxRuns: number;
   runsUsed: number;
   requiresDevice: number;
+  attention: string | null;
+  attentionNote: string | null;
   status: string;
   runStatus: string | null;
   createdAt: number;
@@ -128,6 +134,13 @@ function mapGoal(row: GoalRow): WorkGoal | undefined {
   ) {
     return undefined;
   }
+  const attentionRaw = row.attention;
+  let attention: AttentionKind | null;
+  if (attentionRaw === null) attention = null;
+  else if (attentionRaw === "device" || attentionRaw === "input") attention = attentionRaw;
+  else return undefined;
+  const attentionNote = typeof row.attentionNote === "string" ? row.attentionNote.trim() : "";
+  if ((attention === null) !== (attentionNote === "")) return undefined;
   const runStatus = row.runStatus === "running" || row.runStatus === "paused" ? row.runStatus : null;
   return {
     id: row.id,
@@ -140,6 +153,8 @@ function mapGoal(row: GoalRow): WorkGoal | undefined {
     requiresDevice: requiresDevice === 1,
     status: row.status,
     runStatus,
+    attention,
+    attentionNote,
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
   };
@@ -210,6 +225,8 @@ export class WorkStore {
         max_runs INTEGER NOT NULL CHECK(max_runs BETWEEN ${RUN_LIMIT_MIN} AND ${RUN_LIMIT_MAX}),
         status TEXT NOT NULL CHECK(status IN ('active', 'needs_you', 'done', 'planned')),
         requires_device INTEGER NOT NULL DEFAULT 0 CHECK(requires_device IN (0, 1)),
+        attention TEXT CHECK(attention IS NULL OR attention IN ('input', 'device')),
+        attention_note TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
@@ -220,6 +237,13 @@ export class WorkStore {
       "requires_device",
       "requires_device INTEGER NOT NULL DEFAULT 0 CHECK(requires_device IN (0, 1))",
     );
+    ensureColumn(
+      this.db,
+      "goals",
+      "attention",
+      "attention TEXT CHECK(attention IS NULL OR attention IN ('input', 'device'))",
+    );
+    ensureColumn(this.db, "goals", "attention_note", "attention_note TEXT");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY,
@@ -334,13 +358,28 @@ export class WorkStore {
         return this.complete(id);
       case "evidence":
         return this.addEvidence(id, parsed.value.kind, parsed.value.note);
+      case "wait":
+        return this.wait(id, parsed.value.kind, parsed.value.note);
+      case "resolve":
+        return this.resolve(id, parsed.value.note);
     }
+  }
+
+  inbox(): InboxSnapshot {
+    const goals = this.list();
+    return buildInbox(
+      goals.map((goal) => ({
+        goal,
+        runId: matchesWorkFilter(goal.status, "needs_you") ? (this.openRun(goal.id)?.id ?? null) : null,
+      })),
+    );
   }
 
   start(id: string): WorkDetail {
     return this.transaction(() => {
       const goal = this.requireGoal(id);
       if (goal.status === "done") throw new ChatError("这个委托已经完成");
+      if (goal.status === "needs_you") throw new ChatError("正在等你处理，先提交后再开始新的执行");
       if (this.openRun(id)) throw new ChatError("已有进行中的执行，请先暂停、继续或取消");
       if (goal.runsUsed >= goal.maxRuns) {
         throw new ChatError(`执行次数已用完，最多 ${goal.maxRuns} 次`);
@@ -389,9 +428,11 @@ export class WorkStore {
         .prepare("UPDATE runs SET status = 'running', updated_at = ? WHERE id = ? AND status = 'paused'")
         .run(now, open.id);
       if (Number(updated.changes) !== 1) throw new ChatError("现在没有暂停的执行，不能继续");
-      this.db
-        .prepare("UPDATE goals SET status = 'active', updated_at = ? WHERE id = ?")
-        .run(now, id);
+      if (goal.status === "needs_you") {
+        this.db.prepare("UPDATE goals SET updated_at = ? WHERE id = ?").run(now, id);
+      } else {
+        this.db.prepare("UPDATE goals SET status = 'active', updated_at = ? WHERE id = ?").run(now, id);
+      }
       return this.requireDetail(id);
     });
   }
@@ -411,7 +452,11 @@ export class WorkStore {
         .run(now, open.id);
       if (Number(updated.changes) !== 1) throw new ChatError("现在没有可以取消的执行");
       this.db
-        .prepare("UPDATE goals SET status = 'planned', updated_at = ? WHERE id = ? AND status != 'done'")
+        .prepare(
+          `UPDATE goals
+           SET status = 'planned', attention = NULL, attention_note = NULL, updated_at = ?
+           WHERE id = ? AND status != 'done'`,
+        )
         .run(now, id);
       return this.requireDetail(id);
     });
@@ -421,6 +466,7 @@ export class WorkStore {
     return this.transaction(() => {
       const goal = this.requireGoal(id);
       if (goal.status === "done") throw new ChatError("这个委托已经完成");
+      if (goal.status === "needs_you") throw new ChatError("正在等你处理，提交后再记录步骤");
       const open = this.openRun(id);
       if (!open) throw new ChatError("请先开始执行，再记录步骤");
       if (open.status !== "running") throw new ChatError("执行已暂停，继续后才能记录步骤");
@@ -450,21 +496,62 @@ export class WorkStore {
     return this.transaction(() => {
       const goal = this.requireGoal(id);
       if (goal.status === "done") throw new ChatError("这个委托已经完成，不能再补证据");
-      const count = this.db.prepare("SELECT COUNT(*) AS count FROM evidence WHERE goal_id = ?").get(id) as {
-        count: number;
-      };
-      if (Number(count.count) >= EVIDENCE_LIMIT) {
-        throw new ChatError(`一条委托最多保存 ${EVIDENCE_LIMIT} 条证据`);
-      }
       const now = Date.now();
       const open = this.openRun(id);
+      this.writeEvidence(id, open?.id ?? null, evidence.kind, evidence.note, now);
+      this.db.prepare("UPDATE goals SET updated_at = ? WHERE id = ?").run(now, id);
+      return this.requireDetail(id);
+    });
+  }
+
+  wait(id: string, kind: AttentionKind, note: string): WorkDetail {
+    const parsed = parseWorkAction({ action: "wait", kind, note });
+    if (!parsed.ok || parsed.value.action !== "wait") {
+      throw new ChatError(parsed.ok ? "处理类型不正确" : parsed.error);
+    }
+    const request = parsed.value;
+    return this.transaction(() => {
+      const goal = this.requireGoal(id);
+      if (goal.status === "done") throw new ChatError("这个委托已经完成");
+      if (goal.status === "needs_you") throw new ChatError("这个委托已经在等你处理");
+      if (!this.openRun(id)) throw new ChatError("请先开始执行，再交给收件箱");
+      if (request.kind === "device" && !goal.requiresDevice) {
+        throw new ChatError("这个委托没有声明需要设备，不能等待设备");
+      }
+      const now = Date.now();
       this.db
         .prepare(
-          `INSERT INTO evidence(id, goal_id, run_id, kind, note, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `UPDATE goals
+           SET status = 'needs_you', attention = ?, attention_note = ?, updated_at = ?
+           WHERE id = ?`,
         )
-        .run(this.allocateEvidenceId(), id, open?.id ?? null, evidence.kind, evidence.note, now);
-      this.db.prepare("UPDATE goals SET updated_at = ? WHERE id = ?").run(now, id);
+        .run(request.kind, request.note, now, id);
+      return this.requireDetail(id);
+    });
+  }
+
+  resolve(id: string, note: string): WorkDetail {
+    const parsed = parseWorkAction({ action: "resolve", note });
+    if (!parsed.ok || parsed.value.action !== "resolve") {
+      throw new ChatError(parsed.ok ? "处理内容格式不正确" : parsed.error);
+    }
+    const reply = parsed.value.note;
+    return this.transaction(() => {
+      const goal = this.requireGoal(id);
+      if (!matchesWorkFilter(goal.status, "needs_you")) throw new ChatError("这个委托现在不需要你处理");
+      const kind = goal.attention ?? (goal.requiresDevice ? "device" : "input");
+      const now = Date.now();
+      const open = this.openRun(id);
+      this.writeEvidence(id, open?.id ?? null, kind === "device" ? "device" : "note", reply, now);
+      const nextStatus = open ? "active" : "planned";
+      const updated = this.db
+        .prepare(
+          `UPDATE goals
+           SET status = ?, attention = NULL, attention_note = NULL, updated_at = ?
+           WHERE id = ? AND status = 'needs_you'`,
+        )
+        .run(nextStatus, now, id);
+      if (Number(updated.changes) !== 1) throw new ChatError("这个委托现在不需要你处理");
       return this.requireDetail(id);
     });
   }
@@ -490,7 +577,11 @@ export class WorkStore {
           .run(now, open.id);
       }
       const updated = this.db
-        .prepare("UPDATE goals SET status = 'done', updated_at = ? WHERE id = ? AND status != 'done'")
+        .prepare(
+          `UPDATE goals
+           SET status = 'done', attention = NULL, attention_note = NULL, updated_at = ?
+           WHERE id = ? AND status != 'done'`,
+        )
         .run(now, id);
       if (Number(updated.changes) !== 1) throw new ChatError("这个委托已经完成");
       return this.requireDetail(id);
@@ -533,6 +624,27 @@ export class WorkStore {
       const run = mapRun(row);
       return run ? [run] : [];
     });
+  }
+
+  private writeEvidence(
+    goalId: string,
+    runId: string | null,
+    kind: EvidenceKind,
+    note: string,
+    now: number,
+  ) {
+    const count = this.db.prepare("SELECT COUNT(*) AS count FROM evidence WHERE goal_id = ?").get(goalId) as {
+      count: number;
+    };
+    if (Number(count.count) >= EVIDENCE_LIMIT) {
+      throw new ChatError(`一条委托最多保存 ${EVIDENCE_LIMIT} 条证据`);
+    }
+    this.db
+      .prepare(
+        `INSERT INTO evidence(id, goal_id, run_id, kind, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(this.allocateEvidenceId(), goalId, runId, kind, note, now);
   }
 
   private evidenceFor(goalId: string) {

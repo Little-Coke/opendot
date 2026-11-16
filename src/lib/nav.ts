@@ -16,6 +16,11 @@ export const SIDE_LINKS: NavItem[] = [
   { href: "/settings", label: "设置" },
 ];
 
+export function inboxCountLabel(count: number) {
+  if (!Number.isSafeInteger(count) || count <= 0) return null;
+  return count > 99 ? "99+" : String(count);
+}
+
 export function isActive(href: string, pathname: string, includeInbox = false): boolean {
   if (href === "/") return pathname === "/" || pathname.startsWith("/c/");
   if (href === "/work" && includeInbox) return pathname.startsWith("/work") || pathname.startsWith("/inbox");

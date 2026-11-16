@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EVIDENCE_LIMIT, GOAL_LIMIT, RUN_DURATION_MS, STEP_LIMIT } from "./work-profile";
+import { DEVICE_READ_LIMIT } from "./inbox";
+import { EVIDENCE_LIMIT, GOAL_LIMIT, RUN_DURATION_MS, STEP_LIMIT, filterGoals } from "./work-profile";
 import { closeWorkStore, getWorkStore, WorkStore } from "./work";
 
 const valid = {
@@ -314,6 +315,8 @@ describe("work store", () => {
       runsUsed: 0,
       runStatus: null,
       status: "planned",
+      attention: null,
+      attentionNote: "",
     });
     const started = store.start(id);
     expect(started.goal.runsUsed).toBe(1);
@@ -329,5 +332,125 @@ describe("work store", () => {
     expect(() => current.addEvidence(goal.id, "note", "多出来")).toThrow(new RegExp(String(EVIDENCE_LIMIT)));
     expect(current.detail(goal.id)?.evidence).toHaveLength(EVIDENCE_LIMIT);
     expect(current.detail(goal.id)?.evidence.some((item) => item.note === "多出来")).toBe(false);
+  });
+
+  it("keeps device and input waits aligned with the needs-you filter", () => {
+    const current = open();
+    const deviceGoal = current.create({ ...valid, goal: "导出照片", requiresDevice: true });
+    const plain = current.create(valid);
+    expect(() => current.wait(deviceGoal.id, "device", "读取相册")).toThrow(/先开始执行/);
+    expect(current.inbox().count).toBe(0);
+    current.start(deviceGoal.id);
+    current.start(plain.id);
+    expect(() => current.apply(plain.id, { action: "wait", kind: "device", note: "读取相册" })).toThrow(
+      /没有声明需要设备/,
+    );
+    expect(current.get(plain.id)?.status).toBe("active");
+    expect(() => current.wait(deviceGoal.id, "device", "   ")).toThrow(/说明/);
+    expect(() => current.apply(deviceGoal.id, { action: "wait", kind: "approval", note: "发出去" })).toThrow(
+      /审批卡片还没接入/,
+    );
+
+    const waitingDevice = current.wait(deviceGoal.id, "device", " 读取这一张照片 ");
+    const runId = waitingDevice.runs[0]?.id;
+    expect(waitingDevice.goal).toMatchObject({
+      status: "needs_you",
+      attention: "device",
+      attentionNote: "读取这一张照片",
+      runStatus: "running",
+    });
+    expect(() => current.recordStep(deviceGoal.id)).toThrow(/等你处理/);
+    expect(() => current.wait(deviceGoal.id, "input", "再说一次")).toThrow(/已经在等你处理/);
+    current.pause(deviceGoal.id);
+    const resumed = current.resume(deviceGoal.id);
+    expect(resumed.goal.status).toBe("needs_you");
+    expect(resumed.runs).toHaveLength(1);
+    expect(resumed.runs[0]).toMatchObject({ id: runId, status: "running" });
+    expect(resumed.goal.runsUsed).toBe(1);
+
+    const waitingInput = current.apply(plain.id, { action: "wait", kind: "input", note: "请确认标题" });
+    expect(waitingInput.goal).toMatchObject({ status: "needs_you", attention: "input", attentionNote: "请确认标题" });
+    expect(waitingInput.goal.requiresDevice).toBe(false);
+
+    const legacyId = `goal_${"a".repeat(16)}`;
+    current.db
+      .prepare(
+        `INSERT INTO goals(
+          id, goal, criteria, workspace, next_step, max_runs, requires_device, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 1, 'needs_you', 3, 3)`,
+      )
+      .run(legacyId, "旧的设备委托", '["看过照片"]', "个人", "打开相册", 2);
+    current.db
+      .prepare(
+        `INSERT INTO goals(
+          id, goal, criteria, workspace, next_step, max_runs, requires_device, status, attention, attention_note,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, 'needs_you', 'device', NULL, 2, 2)`,
+      )
+      .run(`goal_${"b".repeat(16)}`, "坏的等待", '["一条"]', "个人", "下一步", 2);
+
+    const inbox = current.inbox();
+    const needsYou = filterGoals(current.list(), "needs_you");
+    expect(inbox.items.map((item) => item.goalId).sort()).toEqual(needsYou.map((goal) => goal.id).sort());
+    expect(inbox.count).toBe(needsYou.length);
+    expect(inbox.approvals).toEqual([]);
+    expect(inbox.approvalMessage).toContain("不能批准或拒绝");
+    expect(JSON.stringify(inbox)).not.toContain("approve");
+    expect(inbox.items.find((item) => item.goalId === deviceGoal.id)).toMatchObject({
+      kind: "device",
+      runId,
+      note: "读取这一张照片",
+      limit: DEVICE_READ_LIMIT,
+      href: `/work/${deviceGoal.id}`,
+    });
+    expect(inbox.items.find((item) => item.goalId === plain.id)).toMatchObject({
+      kind: "input",
+      limit: null,
+      note: "请确认标题",
+    });
+    expect(inbox.items.find((item) => item.goalId === legacyId)).toMatchObject({
+      kind: "device",
+      runId: null,
+      limit: DEVICE_READ_LIMIT,
+      note: "打开相册",
+    });
+    expect(inbox.items.some((item) => item.title === "坏的等待")).toBe(false);
+    expect(current.list().some((goal) => goal.goal === "坏的等待")).toBe(false);
+
+    expect(() => current.resolve(deviceGoal.id, "   ")).toThrow(/处理内容/);
+    const resolved = current.resolve(deviceGoal.id, " 从手机读取了这一张照片 ");
+    expect(resolved.goal).toMatchObject({ status: "active", attention: null, attentionNote: "" });
+    expect(resolved.runs[0]?.id).toBe(runId);
+    expect(resolved.evidence).toContainEqual(
+      expect.objectContaining({ kind: "device", note: "从手机读取了这一张照片", runId }),
+    );
+    expect(current.recordStep(deviceGoal.id).runs[0]?.steps).toBe(1);
+    expect(current.inbox().items.some((item) => item.goalId === deviceGoal.id)).toBe(false);
+    expect(filterGoals(current.list(), "needs_you").some((goal) => goal.id === deviceGoal.id)).toBe(false);
+
+    const resolvedInput = current.resolve(plain.id, "标题用周一");
+    expect(resolvedInput.goal.status).toBe("active");
+    expect(resolvedInput.evidence.at(-1)).toMatchObject({ kind: "note", note: "标题用周一" });
+    expect(() => current.resolve(plain.id, "再写一次")).toThrow(/不需要你处理/);
+
+    expect(() => current.start(legacyId)).toThrow(/等你处理/);
+    const resolvedLegacy = current.resolve(legacyId, "看过这一张");
+    expect(resolvedLegacy.goal).toMatchObject({ status: "planned", attention: null });
+    expect(resolvedLegacy.evidence[0]).toMatchObject({ kind: "device", note: "看过这一张", runId: null });
+
+    const again = current.create({ ...valid, goal: "留到重启", requiresDevice: true });
+    current.start(again.id);
+    current.wait(again.id, "device", "再读一次");
+    expect(() => current.start(again.id)).toThrow(/等你处理/);
+    current.db.close();
+    store = new WorkStore(directory);
+    expect(store.inbox().items.find((item) => item.title === "留到重启")).toMatchObject({
+      kind: "device",
+      limit: DEVICE_READ_LIMIT,
+    });
+    const cancelled = store.cancel(again.id);
+    expect(cancelled.goal).toMatchObject({ status: "planned", attention: null, attentionNote: "" });
+    expect(store.inbox().items.some((item) => item.goalId === again.id)).toBe(false);
+    expect(filterGoals(store.list(), "needs_you").some((goal) => goal.id === again.id)).toBe(false);
   });
 });

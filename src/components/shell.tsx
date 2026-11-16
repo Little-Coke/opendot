@@ -15,10 +15,11 @@ import {
   Settings2,
   UsersRound,
 } from "lucide-react";
+import { refreshInboxCount, subscribeInbox } from "@/lib/inbox-client";
 import { loadPreferences, subscribePreferences } from "@/lib/preference-client";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preference-profile";
 import { readCachedPreferences } from "@/lib/appearance";
-import { MOBILE_NAV, SIDE_LINKS, isActive } from "@/lib/nav";
+import { MOBILE_NAV, SIDE_LINKS, inboxCountLabel, isActive } from "@/lib/nav";
 
 const icons = {
   "/": MessageCircle,
@@ -33,14 +34,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [query, setQuery] = useState("");
   const [profile, setProfile] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [pendingCount, setPendingCount] = useState(0);
   useEffect(() => {
     const cached = readCachedPreferences();
     if (cached) setProfile(cached);
     return subscribePreferences(setProfile);
   }, []);
+  useEffect(() => subscribeInbox(setPendingCount), []);
   useEffect(() => {
     void loadPreferences();
   }, []);
+  useEffect(() => {
+    void refreshInboxCount();
+  }, [pathname]);
   const showXiaodian = !query.trim() || "小点".includes(query.trim());
   return (
     <div className="app-shell">
@@ -115,6 +121,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="sidebar-bottom">
           {SIDE_LINKS.map((item) => {
             const Icon = icons[item.href as keyof typeof icons];
+            const countLabel = item.href === "/inbox" ? inboxCountLabel(pendingCount) : null;
             return (
               <Link
                 key={item.href}
@@ -122,9 +129,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 className="nav-btn"
                 data-active={isActive(item.href, pathname)}
                 title={item.label}
+                aria-label={countLabel ? `${item.label}，${pendingCount} 项未处理` : undefined}
               >
                 <Icon size={18} />
                 <span className="sidebar-label">{item.label}</span>
+                {countLabel ? <span className="nav-count">{countLabel}</span> : null}
               </Link>
             );
           })}
@@ -152,6 +161,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         >
           {MOBILE_NAV.map((item) => {
             const Icon = icons[item.href as keyof typeof icons];
+            const countLabel = item.href === "/work" ? inboxCountLabel(pendingCount) : null;
             return (
               <Link
                 key={item.href}
@@ -161,9 +171,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   pathname,
                   item.href === "/work",
                 )}
+                aria-label={countLabel ? `${item.label}，${pendingCount} 项未处理` : undefined}
               >
                 <Icon size={21} strokeWidth={1.7} />
                 <span>{item.label}</span>
+                {countLabel ? <span className="nav-count">{countLabel}</span> : null}
               </Link>
             );
           })}

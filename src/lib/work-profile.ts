@@ -21,6 +21,10 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 export const EVIDENCE_KINDS = ["note", "device"] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 
+/** 收件箱里能从委托写下来的两类。待批准留给审批卡片，不写进这个字段。 */
+export const ATTENTION_KINDS = ["device", "input"] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+
 export const WORK_FILTERS = [
   { id: "all", label: "全部" },
   { id: "active", label: "进行中" },
@@ -43,6 +47,9 @@ export type WorkGoal = {
   status: WorkStatus;
   /** 当前未结束的那一次执行；没有则为 null。 */
   runStatus: RunStatus | null;
+  /** 正在等用户处理时为 device 或 input；否则为 null。 */
+  attention: AttentionKind | null;
+  attentionNote: string;
   createdAt: number;
   updatedAt: number;
 };
@@ -89,7 +96,9 @@ export type WorkAction =
   | { action: "cancel" }
   | { action: "step" }
   | { action: "complete" }
-  | { action: "evidence"; kind: EvidenceKind; note: string };
+  | { action: "evidence"; kind: EvidenceKind; note: string }
+  | { action: "wait"; kind: AttentionKind; note: string }
+  | { action: "resolve"; note: string };
 
 export type ParseResult<T = WorkInput> =
   | { ok: true; value: T }
@@ -139,6 +148,10 @@ export function isEvidenceKind(value: string): value is EvidenceKind {
   return (EVIDENCE_KINDS as readonly string[]).includes(value);
 }
 
+export function isAttentionKind(value: string): value is AttentionKind {
+  return (ATTENTION_KINDS as readonly string[]).includes(value);
+}
+
 export function workStatusLabel(status: WorkStatus) {
   return STATUS_LABELS[status];
 }
@@ -182,7 +195,7 @@ export function workEmptyMessage(filter: WorkFilterId) {
     case "active":
       return "还没有进行中的委托。打开一条计划中的委托，就可以开始执行。";
     case "needs_you":
-      return "目前没有需要你处理的委托。";
+      return "目前没有需要你处理的委托。执行过程中可以在详情里交给收件箱，这里和收件箱是同一批。";
     case "done":
       return "还没有已完成的委托。没有执行记录和证据之前，不能把目标标成完成。";
     case "planned":
@@ -298,6 +311,21 @@ export function parseWorkAction(input: unknown): ParseResult<WorkAction> {
     case "step":
     case "complete":
       return { ok: true, value: { action: value.action } };
+    case "wait": {
+      const kind = value.kind;
+      if (kind === "approval") return { ok: false, error: "审批卡片还没接入，不能创建待批准事项" };
+      if (typeof kind !== "string" || !isAttentionKind(kind)) {
+        return { ok: false, error: "处理类型不正确" };
+      }
+      const note = readText(value.note, "说明", NEXT_STEP_MAX);
+      if (!note.ok) return note;
+      return { ok: true, value: { action: "wait", kind, note: note.value } };
+    }
+    case "resolve": {
+      const note = readResolveNote(value.note);
+      if (!note.ok) return note;
+      return { ok: true, value: { action: "resolve", note: note.value } };
+    }
     case "evidence": {
       const kind = value.kind;
       if (typeof kind !== "string" || !isEvidenceKind(kind)) {
@@ -310,6 +338,17 @@ export function parseWorkAction(input: unknown): ParseResult<WorkAction> {
     default:
       return { ok: false, error: "无法识别的执行操作" };
   }
+}
+
+function readResolveNote(
+  value: unknown,
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (typeof value !== "string") return { ok: false, error: "处理内容格式不正确" };
+  const text = value.trim();
+  if (!text) return { ok: false, error: "请填写处理内容" };
+  if (text.length > EVIDENCE_MAX) return { ok: false, error: `处理内容请控制在 ${EVIDENCE_MAX} 个字以内` };
+  if (CONTROL.test(text)) return { ok: false, error: "处理内容不能包含换行或控制字符" };
+  return { ok: true, value: text };
 }
 
 function readEvidenceNote(

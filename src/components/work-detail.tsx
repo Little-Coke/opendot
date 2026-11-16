@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PageBody } from "@/components/shell";
+import { DEVICE_READ_LIMIT, attentionLabel, inboxKind } from "@/lib/inbox";
+import { refreshInboxCount } from "@/lib/inbox-client";
 import {
   EVIDENCE_MAX,
+  NEXT_STEP_MAX,
   currentRun,
   evidenceKindLabel,
   executionBudgetLabel,
   runLimitLabel,
   runStatusLabel,
   workStatusLabel,
+  type AttentionKind,
   type EvidenceKind,
   type WorkAction,
   type WorkDetail,
@@ -21,6 +25,8 @@ export function WorkDetail({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
+  const [askNote, setAskNote] = useState("");
+  const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const submitting = useRef(false);
@@ -49,7 +55,7 @@ export function WorkDetail({ id }: { id: string }) {
   }, [id, attempt]);
 
   async function act(action: WorkAction, success: string) {
-    if (submitting.current) return;
+    if (submitting.current) return false;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -64,9 +70,14 @@ export function WorkDetail({ id }: { id: string }) {
       if (!response.ok) throw new Error(result.error || "操作失败");
       setDetail(result);
       if (action.action === "evidence") setNote("");
+      if (action.action === "wait") setAskNote("");
+      if (action.action === "resolve") setReply("");
       setNotice(success);
+      void refreshInboxCount();
+      return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "操作失败，请重试");
+      return false;
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -86,11 +97,38 @@ export function WorkDetail({ id }: { id: string }) {
     );
   }
 
+  async function ask(kind: AttentionKind) {
+    const text = askNote.trim();
+    if (!text) {
+      setNotice("");
+      setError("请填写说明");
+      return;
+    }
+    await act(
+      { action: "wait", kind, note: text },
+      kind === "device" ? "已交给收件箱，等待这一次读取。" : "已交给收件箱，等待输入。",
+    );
+  }
+
   const goal = detail?.goal;
   const active = detail ? currentRun(detail.runs) : undefined;
   const done = goal?.status === "done";
+  const waiting = goal ? inboxKind(goal) : null;
   const deviceEvidence = detail?.evidence.some((item) => item.kind === "device") ?? false;
   const hasEvidence = (detail?.evidence.length ?? 0) > 0;
+
+  async function resolveWaiting() {
+    const text = reply.trim();
+    if (!text) {
+      setNotice("");
+      setError(waiting === "device" ? "请填写这一次读取了什么" : "请填写你的输入");
+      return;
+    }
+    await act(
+      { action: "resolve", note: text },
+      waiting === "device" ? "已记下这一次读取。" : "已提交输入。",
+    );
+  }
 
   return (
     <PageBody kicker="MY WORK" title="委托详情">
@@ -182,7 +220,7 @@ export function WorkDetail({ id }: { id: string }) {
               </ul>
             ) : null}
             <div className="mt-4 flex flex-wrap gap-2">
-              {!done && !active && goal.runsUsed < goal.maxRuns ? (
+              {!done && !waiting && !active && goal.runsUsed < goal.maxRuns ? (
                 <button
                   className="primary-button"
                   type="button"
@@ -222,7 +260,7 @@ export function WorkDetail({ id }: { id: string }) {
                   取消
                 </button>
               ) : null}
-              {active?.status === "running" ? (
+              {active?.status === "running" && !waiting ? (
                 <button
                   className="secondary-button"
                   type="button"
@@ -246,7 +284,97 @@ export function WorkDetail({ id }: { id: string }) {
             {!done && !active && goal.runsUsed >= goal.maxRuns ? (
               <p className="mt-3 text-sm text-muted">执行次数已用完，最多 {goal.maxRuns} 次。</p>
             ) : null}
+            {waiting ? (
+              <p className="mt-3 text-sm text-muted">正在等你处理，提交后再记录步骤。</p>
+            ) : null}
           </section>
+
+          {!done ? (
+            <section className="card min-w-0 p-4">
+              <h3 className="font-medium">交给收件箱</h3>
+              {waiting ? (
+                <div className="mt-2 space-y-3">
+                  <p className="text-sm">正在{attentionLabel(waiting)}。</p>
+                  {goal.attentionNote ? <p className="break-words text-sm">{goal.attentionNote}</p> : null}
+                  {waiting === "device" ? <p className="text-sm leading-6">{DEVICE_READ_LIMIT}</p> : null}
+                  <Link className="inline-block text-sm text-accent" href="/inbox">
+                    在收件箱中查看
+                  </Link>
+                  <form
+                    className="space-y-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void resolveWaiting();
+                    }}
+                  >
+                    <label className="block text-sm">
+                      {waiting === "device" ? "这一次读取了什么" : "你的输入"}
+                      <input
+                        className="field mt-2"
+                        value={reply}
+                        maxLength={EVIDENCE_MAX}
+                        autoComplete="off"
+                        placeholder={
+                          waiting === "device" ? "例如：从已配对的手机读取了这一张照片" : "写下要交给这次执行的内容"
+                        }
+                        onChange={(event) => setReply(event.target.value)}
+                      />
+                    </label>
+                    <button className="secondary-button" type="submit" disabled={busy}>
+                      {waiting === "device" ? "记下这一次读取" : "提交输入"}
+                    </button>
+                  </form>
+                </div>
+              ) : active ? (
+                <form
+                  className="mt-3 space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void ask("input");
+                  }}
+                >
+                  <p className="text-sm leading-6 text-muted">
+                    交给收件箱后，这条会出现在「需要你处理」里。提交之前不会继续记步骤。
+                  </p>
+                  <label className="block text-sm">
+                    说明
+                    <input
+                      className="field mt-2"
+                      value={askNote}
+                      maxLength={NEXT_STEP_MAX}
+                      autoComplete="off"
+                      placeholder="需要你做什么"
+                      onChange={(event) => setAskNote(event.target.value)}
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="secondary-button" type="submit" disabled={busy}>
+                      等待输入
+                    </button>
+                    {goal.requiresDevice ? (
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void ask("device")}
+                      >
+                        等待设备
+                      </button>
+                    ) : null}
+                  </div>
+                  {goal.requiresDevice ? (
+                    <p className="text-sm leading-6 text-muted">{DEVICE_READ_LIMIT}</p>
+                  ) : (
+                    <p className="text-sm leading-6 text-muted">
+                      这个委托没有声明需要设备，不能作为等待设备交给收件箱。
+                    </p>
+                  )}
+                </form>
+              ) : (
+                <p className="mt-2 text-sm text-muted">开始执行之后，才能交给收件箱。</p>
+              )}
+            </section>
+          ) : null}
 
           <section className="card min-w-0 p-4">
             <h3 className="font-medium">证据</h3>

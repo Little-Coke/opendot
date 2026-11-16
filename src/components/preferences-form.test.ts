@@ -3,6 +3,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { APPEARANCE_STORAGE_KEY } from "@/lib/appearance";
+import { resetInboxClient } from "@/lib/inbox-client";
 import { resetPreferenceClient } from "@/lib/preference-client";
 import { DEFAULT_PREFERENCES } from "@/lib/preference-profile";
 import { PreferencesForm } from "./preferences-form";
@@ -31,6 +32,7 @@ beforeEach(() => {
   }));
   localStorage.clear();
   resetPreferenceClient();
+  resetInboxClient();
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("data-palette");
   document.documentElement.removeAttribute("data-font");
@@ -48,6 +50,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   resetPreferenceClient();
+  resetInboxClient();
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -75,7 +78,13 @@ it("shows the saved profile and leaves the dot name alone", async () => {
   expect(container.textContent).toContain("阿越");
   expect(container.textContent).toContain("🌟");
   expect(container.textContent).not.toContain("记录员");
-  expect(fetcher.mock.calls.every(([url]) => String(url) === "/api/preferences")).toBe(true);
+  expect(
+    fetcher.mock.calls.every(([url]) => {
+      const target = String(url);
+      return target === "/api/preferences" || target === "/api/inbox";
+    }),
+  ).toBe(true);
+  expect(fetcher.mock.calls.some(([url]) => String(url) === "/api/preferences")).toBe(true);
 });
 
 it("previews appearance and only saves preferences", async () => {

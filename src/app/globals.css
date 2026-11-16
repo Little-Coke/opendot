@@ -377,6 +377,7 @@ button {
   font-size: 11px;
 }
 .nav-btn {
+  position: relative;
   display: flex;
   width: 100%;
   align-items: center;
@@ -386,6 +387,25 @@ button {
   text-align: left;
   color: var(--nav);
   font-size: 13px;
+}
+.nav-count {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+.sidebar.is-collapsed .nav-count {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  margin-left: 0;
 }
 .nav-btn:hover {
   background: var(--nav-hover);
@@ -939,6 +959,7 @@ button {
     background: var(--bg);
   }
   .mobile-nav a {
+    position: relative;
     display: flex;
     align-items: center;
     flex-direction: column;
@@ -946,6 +967,12 @@ button {
     color: var(--muted);
     font-size: 10px;
     padding: 5px;
+  }
+  .mobile-nav .nav-count {
+    position: absolute;
+    top: 0;
+    right: calc(50% - 24px);
+    margin-left: 0;
   }
   .mobile-nav a[data-active="true"] {
     color: var(--accent);

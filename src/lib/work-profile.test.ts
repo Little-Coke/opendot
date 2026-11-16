@@ -120,6 +120,22 @@ describe("work run actions", () => {
     expect(parseWorkAction({ action: "evidence", kind: "note", note: "第一行\n第二行" }).ok).toBe(false);
     expect(parseWorkAction({ action: "delete" }).ok).toBe(false);
     expect(parseWorkAction(null).ok).toBe(false);
+    expect(parseWorkAction({ action: "wait", kind: "input", note: " 请确认标题 " })).toEqual({
+      ok: true,
+      value: { action: "wait", kind: "input", note: "请确认标题" },
+    });
+    expect(parseWorkAction({ action: "wait", kind: "device", note: "读取这一张照片" })).toMatchObject({
+      ok: true,
+      value: { kind: "device" },
+    });
+    expect(parseWorkAction({ action: "wait", kind: "approval", note: "发出去" }).ok).toBe(false);
+    expect(parseWorkAction({ action: "wait", kind: "input", note: "   " }).ok).toBe(false);
+    expect(parseWorkAction({ action: "resolve", note: " 标题用周一 " })).toEqual({
+      ok: true,
+      value: { action: "resolve", note: "标题用周一" },
+    });
+    expect(parseWorkAction({ action: "resolve", note: "" }).ok).toBe(false);
+    expect(parseWorkAction({ action: "resolve", note: "第一行\n第二行" }).ok).toBe(false);
     expect(executionBudgetLabel({ maxRuns: 10, runsUsed: 1 })).toBe("最多执行 10 次，已用 1 次");
     expect(runLimitLabel()).toBe("本轮 0/12 步，最长 30 分钟");
     expect(runLimitLabel({ steps: 2, maxSteps: STEP_LIMIT, maxDurationMs: RUN_DURATION_MS })).toBe(

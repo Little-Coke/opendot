@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { healthPayload } from "@/lib/health";
-import { MOBILE_NAV, SIDE_LINKS, isActive } from "@/lib/nav";
+import { MOBILE_NAV, SIDE_LINKS, inboxCountLabel, isActive } from "@/lib/nav";
 
 describe("day 1 shell", () => {
   it("exposes the four mobile tabs from the spec", () => {
@@ -17,6 +17,15 @@ describe("day 1 shell", () => {
     expect(isActive("/work", "/inbox")).toBe(false);
     expect(isActive("/work", "/inbox", true)).toBe(true);
     expect(isActive("/settings", "/settings")).toBe(true);
+  });
+
+  it("hides a zero inbox count and caps the badge at 99+", () => {
+    expect(inboxCountLabel(0)).toBeNull();
+    expect(inboxCountLabel(-1)).toBeNull();
+    expect(inboxCountLabel(1.5)).toBeNull();
+    expect(inboxCountLabel(3)).toBe("3");
+    expect(inboxCountLabel(99)).toBe("99");
+    expect(inboxCountLabel(100)).toBe("99+");
   });
 
   it("reports a healthy app", () => {

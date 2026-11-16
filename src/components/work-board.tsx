@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PageBody } from "@/components/shell";
+import { DEVICE_READ_LIMIT, attentionLabel, inboxKind } from "@/lib/inbox";
 import {
   CRITERIA_LIMIT,
   CRITERION_MAX,
@@ -66,6 +67,7 @@ export function WorkBoard() {
   }, [goals, filter]);
 
   const visible = goals ? filterGoals(goals, filter) : [];
+  const pending = goals ? filterGoals(goals, "needs_you").length : 0;
   const full = (goals?.length ?? 0) >= GOAL_LIMIT;
 
   return (
@@ -257,6 +259,12 @@ export function WorkBoard() {
           );
         })}
       </div>
+      <p className="mt-3 text-sm">
+        <Link className="text-accent" href="/inbox">
+          打开收件箱{goals && pending > 0 ? `（${pending}）` : ""}
+        </Link>
+        <span className="text-muted">，和「需要你处理」是同一批委托。</span>
+      </p>
       {!goals && !loadError ? (
         <p className="mt-4 text-sm text-muted">正在读取工作…</p>
       ) : null}
@@ -293,6 +301,12 @@ export function WorkBoard() {
                 {item.requiresDevice ? " · 需要设备" : ""}
                 {item.runStatus ? ` · ${runStatusLabel(item.runStatus)}` : ""}
               </p>
+              {item.status === "needs_you" ? (
+                <p className="mt-1 text-xs leading-5 text-muted">
+                  {attentionLabel(inboxKind(item) ?? "input")}
+                  {inboxKind(item) === "device" ? `。${DEVICE_READ_LIMIT}` : ""}
+                </p>
+              ) : null}
               <div className="mt-3 text-xs text-muted">完成条件</div>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
                 {item.criteria.map((criterion, index) => (
