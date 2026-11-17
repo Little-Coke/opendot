@@ -1116,3 +1116,33 @@ button {
     font-size: 16px;
   }
 }
+.offline-banner,
+.install-prompt {
+  position: fixed;
+  z-index: 40;
+}
+.offline-banner {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(440px, calc(100% - 24px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.install-prompt {
+  right: 16px;
+  bottom: 16px;
+}
+@media (max-width: 1023px) {
+  .install-prompt {
+    bottom: 76px;
+  }
+}

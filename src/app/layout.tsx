@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
+import { PwaClient } from "@/components/pwa-client";
 import { appearanceBootScript, appearanceTokens } from "@/lib/appearance";
 import { readDocumentAppearance } from "@/lib/preferences";
 import "./globals.css";
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
   description: "自托管个人 AI 助手与团队",
   applicationName: "OpenDot",
   manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "OpenDot", statusBarStyle: "default" },
   icons: { icon: "/icon.svg", apple: "/icon-180.png" },
 };
 
@@ -38,7 +40,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         <script dangerouslySetInnerHTML={{ __html: appearanceBootScript() }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <PwaClient />
+        {children}
+      </body>
     </html>
   );
 }

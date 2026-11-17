@@ -4,7 +4,7 @@ import { matchesWorkFilter, type AttentionKind, type WorkGoal } from "./work-pro
 export const DEVICE_READ_LIMIT = "只对这一次读取有效，不能扫描目录或写入。";
 
 export const APPROVAL_EMPTY_MESSAGE =
-  "审批卡片还没接入。待批准的写入、发送、删除和成稿会在审批功能交付后出现在这里。现在不能批准或拒绝。";
+  "审批卡片还没接入。写入、发送、删除和成稿如果记成待批准，会出现在这里。现在不能批准或拒绝。";
 
 /**
  * 第 8 天审批卡片还没做。结构先留着，收件箱不根据它渲染批准或拒绝按钮。

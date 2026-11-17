@@ -2,6 +2,7 @@ import { ChannelDevices } from "@/components/channel-devices";
 import { PageBody } from "@/components/shell";
 import { ModelSettingsForm } from "@/components/model-settings";
 import { PreferencesForm } from "@/components/preferences-form";
+import { RoutineEntry } from "@/components/routine-entry";
 import { WorkspaceMemory } from "@/components/workspace-memory";
 
 export default function SettingsPage() {
@@ -11,6 +12,7 @@ export default function SettingsPage() {
       <ModelSettingsForm />
       <WorkspaceMemory />
       <ChannelDevices />
+      <RoutineEntry />
     </PageBody>
   );
 }

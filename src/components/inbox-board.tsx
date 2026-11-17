@@ -155,9 +155,25 @@ export function InboxBoard() {
             </h2>
             <p className="mt-2 max-w-xl text-sm leading-6 text-muted">{snapshot.approvalMessage}</p>
             {snapshot.approvals.length > 0 ? (
-              <p className="mt-2 text-sm leading-6 text-muted">
-                已有 {snapshot.approvals.length} 条待批准资料。审批操作还没接入，这里不能批准或拒绝。
-              </p>
+              <>
+                <p className="mt-2 text-sm leading-6 text-muted">
+                  已有 {snapshot.approvals.length} 条待批准资料。审批操作还没接入，这里不能批准或拒绝。
+                </p>
+                <ul className="mt-3 space-y-3">
+                  {snapshot.approvals.map((item) => (
+                    <li key={item.id} className="card min-w-0 p-4">
+                      <h3 className="break-words font-medium">{item.title}</h3>
+                      <p className="mt-2 break-words text-sm">{item.exact}</p>
+                      <p className="mt-2 text-sm leading-6 text-muted">
+                        这是待批准的精确内容。审批卡片还没接入，不能批准或拒绝。
+                      </p>
+                      <Link className="mt-3 inline-block text-sm text-accent" href={item.href}>
+                        查看记录
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
             ) : null}
           </section>
         </div>

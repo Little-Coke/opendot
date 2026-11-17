@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>无法连接服务端</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #fbfcfd;
+        color: #243640;
+        font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      }
+      main {
+        max-width: 22rem;
+        padding: 2rem;
+        text-align: center;
+      }
+      h1 {
+        font-size: 1.35rem;
+        font-weight: 600;
+      }
+      p {
+        color: #5a6e7c;
+        line-height: 1.7;
+      }
+      button {
+        margin-top: 1rem;
+        padding: 0.7rem 1.2rem;
+        border: 1px solid #dfe6ea;
+        border-radius: 10px;
+        background: #fff;
+        color: #243640;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>无法连接服务端</h1>
+      <p>OpenDot 现在连不上这台机器上的服务。网络恢复后可以重试。</p>
+      <button type="button" onclick="location.reload()">重试</button>
+    </main>
+  </body>
+</html>
